@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.chalomobility.attestation.AttestationVerifierTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-11-18T18:45:56.512Z" hostname="MacBook-Pro.local" time="0.684">
+  <properties/>
+  <testcase name="revokedIntermediateIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.298"/>
+  <testcase name="parserReadsAllFields" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.005"/>
+  <testcase name="unverifiedBootIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.008"/>
+  <testcase name="leafNotSignedByIntermediateIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.022"/>
+  <testcase name="softwareAttestationIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.021"/>
+  <testcase name="hardwareBackedKeyFromTrustedRootIsTrusted" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.014"/>
+  <testcase name="unknownRootIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.027"/>
+  <testcase name="wrongSignerIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.008"/>
+  <testcase name="lenientDemoPolicyAcceptsSoftwareAttestation" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.008"/>
+  <testcase name="bundledTrustStoreAndSnapshotLoad" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.028"/>
+  <testcase name="wrappingKeyNeedsDeclaredPurpose" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.214"/>
+  <testcase name="wrongChallengeIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.003"/>
+  <testcase name="singleCertificateChainIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.003"/>
+  <testcase name="missingChallengeIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.003"/>
+  <testcase name="wrongPackageIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.003"/>
+  <testcase name="importedKeyIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.003"/>
+  <testcase name="unlockedBootloaderIsRejected" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.003"/>
+  <testcase name="oldPatchLevelIsRejectedWhenMinimumConfigured" classname="com.chalomobility.attestation.AttestationVerifierTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,7 +1,7 @@
 package com.chalomobility.attestation.verifier
 
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.security.cert.X509Certificate
 
 class RevocationEntry(val status: String, val reason: String?)
@@ -80,7 +80,7 @@ class RevocationChecker(
         }
 
         fun httpGet(url: String, timeoutMs: Int = 5_000): String {
-            val conn = URL(url).openConnection() as HttpURLConnection
+            val conn = URI(url).toURL().openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = timeoutMs
                 conn.readTimeout = timeoutMs

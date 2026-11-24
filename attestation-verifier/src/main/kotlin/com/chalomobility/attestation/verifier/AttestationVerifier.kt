@@ -179,14 +179,17 @@ class AttestationVerifier(
         return KeyVerification(role, chain, description, checks)
     }
 
-    /** Checks that both keys were attested by the same device / boot state. */
-    fun crossCheck(signing: KeyVerification, wrapping: KeyVerification): Check {
+    /**
+     * Checks that both keys were attested by the same device / boot state.
+     * The boot state must match. A root mismatch is only a warning: a StrongBox key and a TEE key may
+     * legitimately chain to different (individually trusted) OEM roots.
+     */
+    fun crossCheck(signing: KeyVerification, wrapping: KeyVerification): List<Check> {
         val rootA = signing.chain.certificates.lastOrNull()?.publicKey?.encoded
         val rootB = wrapping.chain.certificates.lastOrNull()?.publicKey?.encoded
         val rotA = signing.description?.enforced?.rootOfTrust
         val rotB = wrapping.description?.enforced?.rootOfTrust
         val problems = ArrayList<String>()
-        if (rootA == null || rootB == null || !rootA.contentEquals(rootB)) problems += "chains end in different roots"
         if (rotA == null || rotB == null) {
             problems += "root of trust missing"
         } else {
@@ -195,10 +198,20 @@ class AttestationVerifier(
             val hashB = rotB.verifiedBootHash
             if (hashA != null && hashB != null && !hashA.contentEquals(hashB)) problems += "verifiedBootHash differs"
         }
-        return Check(
-            "Same device for both keys",
-            problems.isEmpty(),
-            if (problems.isEmpty()) "Same root and boot state" else problems.joinToString("; "),
+        val sameRoot = rootA != null && rootB != null && rootA.contentEquals(rootB)
+        return listOf(
+            Check(
+                "Same device for both keys",
+                problems.isEmpty(),
+                if (problems.isEmpty()) "Same verified boot key/hash" else problems.joinToString("; "),
+            ),
+            Check(
+                "Same attestation root for both keys",
+                sameRoot,
+                if (sameRoot) "Both chains end in the same root"
+                else "Chains end in different roots (expected only for StrongBox + TEE mixes on OEM roots)",
+                required = false,
+            ),
         )
     }
 

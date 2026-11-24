@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.chalomobility.attestation.MockAttestationServerTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-11-18T18:45:57.198Z" hostname="MacBook-Pro.local" time="0.571">
+  <properties/>
+  <testcase name="tamperedCredentialIsDenied" classname="com.chalomobility.attestation.MockAttestationServerTest" time="0.134"/>
+  <testcase name="registersAndProvisionsViaSecureImport" classname="com.chalomobility.attestation.MockAttestationServerTest" time="0.134"/>
+  <testcase name="reusedChallengeIsRejected" classname="com.chalomobility.attestation.MockAttestationServerTest" time="0.124"/>
+  <testcase name="replayedProvisioningRequestIsDenied" classname="com.chalomobility.attestation.MockAttestationServerTest" time="0.044"/>
+  <testcase name="registersAndProvisionsViaRsaOaepFallback" classname="com.chalomobility.attestation.MockAttestationServerTest" time="0.044"/>
+  <testcase name="requestNotSignedByAttestedKeyIsRejected" classname="com.chalomobility.attestation.MockAttestationServerTest" time="0.089"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
