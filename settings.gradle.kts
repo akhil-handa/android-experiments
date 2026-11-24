@@ -24,5 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Experiments"
 include(":app")
-include(":attestation-verifier")
  

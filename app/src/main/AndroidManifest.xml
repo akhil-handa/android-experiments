@@ -5,11 +5,6 @@
     <!-- Mock backend fetches Google's attestation revocation list (falls back to a bundled snapshot). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Lets the capability check report whether Google Play Services is installed (Android 11+ visibility). -->
-    <queries>
-        <package android:name="com.google.android.gms" />
-    </queries>
-
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -32,9 +27,8 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".attestation.AttestationActivity"
+            android:name=".attestation.SimpleAttestationActivity"
             android:exported="false"
-            android:label="Device attestation"
             android:theme="@style/Theme.Experiments" />
     </application>
 

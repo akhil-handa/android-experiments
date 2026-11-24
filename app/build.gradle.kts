@@ -44,8 +44,11 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(project(":attestation-verifier"))
+    // Attestation verifier (com.chalomobility.attestation.*), previously the :attestation-verifier module.
+    // NOTE: verify Bouncy Castle against Chalo's approved software list before production use.
+    implementation(libs.bouncycastle.bcprov)
     testImplementation(libs.junit)
+    testImplementation(libs.bouncycastle.bcpkix)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

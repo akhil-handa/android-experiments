@@ -17,7 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.chalomobility.experiments.attestation.AttestationActivity
+import com.chalomobility.experiments.attestation.SimpleAttestationActivity
 import com.chalomobility.experiments.ui.theme.ExperimentsTheme
 
 class MainActivity : ComponentActivity() {
@@ -31,9 +31,9 @@ class MainActivity : ComponentActivity() {
                         Greeting(name = "World")
                         Spacer(Modifier.height(16.dp))
                         Button(onClick = {
-                            startActivity(Intent(this@MainActivity, AttestationActivity::class.java))
+                            startActivity(Intent(this@MainActivity, SimpleAttestationActivity::class.java))
                         }) {
-                            Text("Open attestation sample")
+                            Text("Hardware key attestation")
                         }
                     }
                 }
