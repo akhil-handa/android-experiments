@@ -142,6 +142,32 @@ class SimpleAttestationBackendTest {
     }
 
     @Test
+    fun appIdPresentIsShownWithSigner() {
+        val result = run()
+        assertTrue(result.received.any { it.contains("App: ${FakeAttestation.PACKAGE}") })
+        assertTrue(result.received.any { it.contains("signer SHA-256: ${Codec.hex(FakeAttestation.SIGNER_DIGEST)}") })
+        assertTrue(result.deviceState.checks.single { it.name == "App identity" }.passed)
+    }
+
+    @Test
+    fun missingAppIdIsStillShownWithReasonAndWarns() {
+        val result = run { Params(it, includeAppId = false, attestationVersion = 2) }
+        val app = result.received.single { it.trim().startsWith("App:") }
+        assertTrue(app, app.contains("unavailable") && app.contains("attestation version 2 (Keymaster 3)"))
+        assertTrue(result.received.any { it.trim().startsWith("signer SHA-256: unavailable") })
+        val check = result.deviceState.checks.single { it.name == "App identity" }
+        assertEquals("WARN", check.label)
+        assertTrue("missing app ID must not fail the device", result.deviceState.passed)
+    }
+
+    @Test
+    fun keymaster3RecordExplainsMissingKeymaster4Fields() {
+        val received = run { Params(it, attestationVersion = 2) }.received
+        assertTrue(received.any { it.contains("Vendor patch level: unavailable") && it.contains("Keymaster 4") })
+        assertTrue(received.any { it.contains("Boot patch level: unavailable") })
+    }
+
+    @Test
     fun bundledTrustStoreAndSnapshotLoad() {
         assertEquals(2, TrustAnchors.loadDefault().anchors.count { it.type == RootType.GOOGLE })
         val snapshot = javaClass.classLoader!!.getResourceAsStream("trust/revocation_status_snapshot.json")!!

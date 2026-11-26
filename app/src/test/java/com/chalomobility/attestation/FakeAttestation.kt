@@ -69,6 +69,9 @@ class FakeAttestation(rootName: String = "Test OEM Attestation Root") {
         val osPatchLevel: Int = 202605,
         val packageName: String = PACKAGE,
         val signerDigest: ByteArray = SIGNER_DIGEST,
+        /** false mimics devices whose Keystore leaves out the attestation application ID. */
+        val includeAppId: Boolean = true,
+        val attestationVersion: Int = 200,
         val brand: String? = null,
         val model: String? = null,
     )
@@ -109,13 +112,14 @@ class FakeAttestation(rootName: String = "Test OEM Attestation Root") {
             ),
         )
         val software = ArrayList<ASN1Encodable>().apply {
-            add(tagged(709, DEROctetString(appId.encoded)))
+            if (p.includeAppId) add(tagged(709, DEROctetString(appId.encoded)))
             if (p.securityLevel == 0) addAll(keyProps)
         }
         val hardware = if (p.securityLevel == 0) emptyList() else keyProps
         return DERSequence(
             arrayOf(
-                ASN1Integer(200), ASN1Enumerated(p.securityLevel), ASN1Integer(200), ASN1Enumerated(p.securityLevel),
+                ASN1Integer(p.attestationVersion.toLong()), ASN1Enumerated(p.securityLevel),
+                ASN1Integer(p.attestationVersion.toLong()), ASN1Enumerated(p.securityLevel),
                 DEROctetString(p.challenge), DEROctetString(ByteArray(0)),
                 DERSequence(software.sortedBy { (it as DERTaggedObject).tagNo }.toTypedArray()),
                 DERSequence(hardware.sortedBy { (it as DERTaggedObject).tagNo }.toTypedArray()),

@@ -3,6 +3,7 @@ package com.chalomobility.attestation.simple
 import com.chalomobility.attestation.verifier.ChallengeStore
 import com.chalomobility.attestation.verifier.Check
 import com.chalomobility.attestation.verifier.Codec
+import com.chalomobility.attestation.verifier.FieldAvailability
 import com.chalomobility.attestation.verifier.KeyDescription
 import com.chalomobility.attestation.verifier.KeyDescriptionParser
 import com.chalomobility.attestation.verifier.ReportFormatter
@@ -298,6 +299,19 @@ class SimpleAttestationBackend(
             if (patch == null) "osPatchLevel not attested (minimum $minOsPatchLevel)"
             else "$patch ${if (patch >= minOsPatchLevel) "≥" else "<"} required $minOsPatchLevel",
         )
+
+        // Informational: this backend has no expected package/signer to compare against, so a missing
+        // app identity is a warning, not a failure. A production backend should compare and require it.
+        val app = record.anyList { it.attestationApplicationId }
+        checks += if (app == null) {
+            Check("App identity", false, "Not attested: ${FieldAvailability.appId(record)}", required = false)
+        } else {
+            Check(
+                "App identity", true,
+                "${app.packageInfos.joinToString { it.packageName }.ifEmpty { "no package" }}, " +
+                    "${app.signatureDigests.size} signer digest(s) attested",
+            )
+        }
         return Evaluation(title, checks)
     }
 
