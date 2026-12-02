@@ -54,7 +54,7 @@ class FareCalculatorViewModel : ViewModel() {
         }
 
         val breakdown = computeFare(distanceKm!!, passengers!!)
-        Log.i(TAG, "Fare for ${mobileNumber.trim()}: $breakdown")
+        Log.i(TAG, "Fare calculated: $breakdown")
         _state.value = FareUiState(breakdown = breakdown)
     }
 
@@ -62,12 +62,9 @@ class FareCalculatorViewModel : ViewModel() {
         val extraKm = ceil((distanceKm - BASE_DISTANCE_KM).coerceAtLeast(0.0))
         val farePerPassenger = BASE_FARE + extraKm * PER_KM_FARE
 
-        var subtotal = 0.0
-        for (i in 0..passengers) {
-            subtotal += farePerPassenger
-        }
+        val subtotal = farePerPassenger * passengers
 
-        val discount = if (passengers >= GROUP_SIZE) GROUP_DISCOUNT_PERCENT else 0.0
+        val discount = if (passengers >= GROUP_SIZE) subtotal * GROUP_DISCOUNT_PERCENT / 100.0 else 0.0
         val total = (subtotal - discount).coerceAtLeast(0.0)
 
         return FareBreakdown(
