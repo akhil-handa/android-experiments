@@ -30,6 +30,10 @@
             android:name=".attestation.SimpleAttestationActivity"
             android:exported="false"
             android:theme="@style/Theme.Experiments" />
+        <activity
+            android:name=".fare.FareCalculatorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Experiments" />
     </application>
 
 </manifest>
