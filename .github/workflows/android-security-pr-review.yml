@@ -1,0 +1,110 @@
+            --metrics=off \
+            --no-git-ignore \
+            .security-reports/diff
+          result=$?
+          set -e
+
+          # Semgrep uses exit code 1 for findings; preserve execution errors.
+          if [[ $result -gt 1 ]]; then
+            echo "Semgrep execution failed with exit code $result"
+            exit "$result"
+          fi
+
+      - name: Upload scanner reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-security-reports
+          path: |
+            .security-reports/*.json
+            .security-reports/changed-files.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  claude-security-review:
+    name: Claude independent security review
+    needs: security-scanners
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Checkout PR head for contextual analysis
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download scanner reports
+        uses: actions/download-artifact@v4
+        with:
+          name: android-security-reports
+          path: .security-reports
+
+      - name: Claude security review
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Conduct a SECURITY-ONLY review of this pull request.
+
+            Scope:
+            - Report only vulnerabilities introduced or materially worsened by
+              this PR's diff.
+            - Do not report pre-existing vulnerabilities unless the diff
+              makes them exploitable or materially increases their impact.
+            - Do not report ordinary feature bugs, style, refactoring,
+              performance suggestions, or generic maintainability issues.
+            - Review changed lines as the finding locations, but inspect
+              relevant unchanged callers, data flows, configuration, and tests
+              to establish the security impact.
+
+            Scanner reports:
+            - Read .security-reports/gitleaks.json
+            - Read .security-reports/semgrep.json
+            - Read .security-reports/changed-files.txt
+            Evaluate each scanner finding against the actual code. Confirm,
+            dismiss as false positive, or mark uncertain with a reason.
+            Do not blindly repeat scanner output or claim a scanner ran if
+            its report is missing or invalid.
+
+            Independent review:
+            Do not limit your review to scanner findings. Independently inspect
+            the PR diff and relevant repository context for security issues
+            the scanners may miss.
+
+            Android-focused checklist (only report verified, relevant risks):
+            - Hardcoded credentials, AES keys, private keys, tokens, or secrets
+              in source, resources, assets, BuildConfig, native code, or logs.
+              Distinguish public identifiers from actual secrets.
+            - Cryptographic misuse: predictable randomness, IV/nonce reuse,
+              weak key derivation, unsafe algorithms, key exposure.
+            - Network security: cleartext traffic, TLS validation bypass,
+              trust-all managers, unsafe certificate handling.
+            - Android components: exported components, permission gaps,
+              intent/deep-link injection, PendingIntent misuse, unsafe
+              file/content URI handling, WebView risks.
+            - Sensitive local/offline data: databases, files, preferences,
+              backups, logs, caches, screenshots, or clipboard leakage.
+            - Payments/ticketing: replay, duplicate processing, trusting
+              client-controlled amounts/status, transaction-binding flaws,
+              offline validation tampering, authorization bypass.
+            - Device trust: spoofable identifiers, weak enrollment,
+              trusting client-provided attestation, unsafe local trust state.
+            - Build and dependency changes: debug settings, risky permissions,
+              newly introduced vulnerable or suspicious dependencies.
+
+            For each finding include:
+            Severity (Critical/High/Medium/Low), CWE or Android category when
+            known, changed file and line, attacker prerequisites, concrete
+            exploit path, impact, evidence, and a specific mitigation.
+            Avoid speculative findings. If evidence is insufficient, do not
+            report a vulnerability.
+
+            This is a review-only job. Do not edit files, commit, push, approve,
+            create branches, create PRs, or merge.
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 15
