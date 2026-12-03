@@ -1,3 +1,99 @@
+name: Android Security PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+jobs:
+  security-scanners:
+    name: Open-source security scanners (PR diff)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PR merge base and head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Prepare changed-file snapshot
+        id: changed
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p .security-reports/diff
+          git diff --name-only --diff-filter=ACMR "$BASE_SHA...$HEAD_SHA" > .security-reports/changed-files.txt
+
+          # Copy only changed, tracked files into a clean snapshot, preserving
+          # relative paths. Deleted files are excluded. Paths are NUL-delimited
+          # for safe handling of spaces/newlines.
+          while IFS= read -r -d '' file; do
+            if [[ -f "$file" ]]; then
+              mkdir -p ".security-reports/diff/$(dirname "$file")"
+              cp -- "$file" ".security-reports/diff/$file"
+            fi
+          done < <(git diff --name-only --diff-filter=ACMR -z "$BASE_SHA...$HEAD_SHA")
+
+          echo "snapshot=.security-reports/diff" >> "$GITHUB_OUTPUT"
+
+      - name: Install Gitleaks CLI (MIT)
+        shell: bash
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.24.2"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan changed-file snapshot for secrets
+        shell: bash
+        run: |
+          set +e
+          gitleaks dir .security-reports/diff \
+            --no-git \
+            --report-format json \
+            --report-path .security-reports/gitleaks.json \
+            --exit-code 0
+          result=$?
+          set -e
+          if [[ $result -ne 0 ]]; then
+            echo "Gitleaks execution failed with exit code $result"
+            exit "$result"
+          fi
+
+      - name: Install Semgrep CE
+        shell: bash
+        run: |
+          python3 -m pip install --user "semgrep==1.99.0"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          semgrep --version
+
+      - name: Run repository-owned Semgrep rules on changed snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f .github/security/semgrep.yml ]]; then
+            echo "Missing .github/security/semgrep.yml. Add team-owned rules approved for internal use."
+            exit 1
+          fi
+
+          set +e
+          semgrep scan \
+            --config .github/security/semgrep.yml \
+            --json \
+            --output .security-reports/semgrep.json \
             --metrics=off \
             --no-git-ignore \
             .security-reports/diff
