@@ -157,6 +157,10 @@ jobs:
       contents: read
       pull-requests: read
       issues: read
+      # claude-code-action exchanges a GitHub OIDC token for a Claude GitHub
+      # App token; without this it fails before the review starts. Scoped to
+      # this job only (same as claude-code-review.yml).
+      id-token: write
     steps:
       - name: Checkout PR head for contextual analysis
         uses: actions/checkout@v4
