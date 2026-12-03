@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.chalomobility.experiments.attestation.SimpleAttestationActivity
+import com.chalomobility.experiments.fare.FareCalculatorActivity
 import com.chalomobility.experiments.ui.theme.ExperimentsTheme
 
 class MainActivity : ComponentActivity() {
@@ -34,6 +35,12 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(this@MainActivity, SimpleAttestationActivity::class.java))
                         }) {
                             Text("Hardware key attestation")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            startActivity(Intent(this@MainActivity, FareCalculatorActivity::class.java))
+                        }) {
+                            Text("Fare calculator")
                         }
                     }
                 }
