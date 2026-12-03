@@ -116,7 +116,9 @@ rules:
       - pattern: Cipher.getInstance($ALG, ...)
       - metavariable-regex:
           metavariable: $ALG
-          regex: (?i)(^"(AES|DES|DESede|Blowfish|RC4|ARCFOUR)"$|/ECB/|^"(DES|RC4|ARCFOUR)/)
+          # metavariable-regex is anchored at the start of the value, so
+          # every alternative must match from the opening quote.
+          regex: (?i)^"(AES|DES|DESede|Blowfish|RC4|ARCFOUR|[^"]*/ECB/[^"]*|(DES|RC4|ARCFOUR)/[^"]*)"$
     message: >-
       Weak cipher or ECB mode (bare "AES" defaults to ECB). Use an
       authenticated mode such as "AES/GCM/NoPadding" with a unique IV per
@@ -153,7 +155,8 @@ rules:
           regex: ^(v|d|i|w|e|wtf)$
       - metavariable-regex:
           metavariable: $MSG
-          regex: (?i)(password|passwd|secret|token|otp|\bpin\b|cvv|card.?number|api.?key|auth)
+          # Anchored at the start of the expression, hence the leading `.*`.
+          regex: (?i).*(password|passwd|secret|token|\botp\b|\bpin\b|cvv|card.?number|api.?key|auth)
     message: >-
       Possible sensitive value written to logcat. Remove it or redact it;
       logs are readable via adb and are often collected by crash tooling.

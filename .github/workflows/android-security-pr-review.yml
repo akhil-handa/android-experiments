@@ -89,7 +89,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check "semgrep==1.99.0"
+          # 1.99.0 pulled opentelemetry-instrumentation 0.46b0, which imports
+          # pkg_resources (removed from current setuptools) and crashed on
+          # startup. 1.185.0 uses a release that no longer needs setuptools.
+          python -m pip install --disable-pip-version-check "semgrep==1.185.0"
           semgrep --version
 
       - name: Run repository-owned Semgrep rules on changed snapshot
@@ -140,6 +143,10 @@ jobs:
             .security-reports/*.json
             .security-reports/changed-files.txt
           if-no-files-found: error
+          # .security-reports/ is a dot-directory; upload-artifact@v4 skips
+          # hidden paths unless this is set. Only the paths listed above are
+          # uploaded (not the diff snapshot).
+          include-hidden-files: true
           retention-days: 14
 
   claude-security-review:
