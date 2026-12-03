@@ -228,10 +228,29 @@ jobs:
             - Build and dependency changes: debug settings, risky permissions,
               newly introduced vulnerable or suspicious dependencies.
 
-            For each finding include:
-            Severity (Critical/High/Medium/Low), CWE or Android category when
-            known, changed file and line, attacker prerequisites, concrete
-            exploit path, impact, evidence, and a specific mitigation.
+            Comment format (mandatory for every comment you post, inline or
+            summary). Start each comment with these two lines, exactly:
+
+            **Type:** Security
+            **Level:** High | Medium | Low
+
+            Use exactly one Level value: High, Medium or Low (no Critical or
+            other values).
+            - High: exploitable with little or no prerequisite, or exposes
+              secrets, credentials, customer PII, payments/ticketing integrity,
+              or allows authentication/authorization bypass.
+            - Medium: exploitable only with meaningful prerequisites (local
+              access, another app on the device, user interaction), or leaks
+              limited sensitive data.
+            - Low: defense-in-depth gap or hardening issue with limited,
+              hard-to-reach impact.
+            If a summary comment lists several findings, give each finding its
+            own Type and Level lines.
+
+            After those two lines, for each finding include:
+            CWE or Android category when known, changed file and line,
+            attacker prerequisites, concrete exploit path, impact, evidence,
+            and a specific mitigation.
             Avoid speculative findings. If evidence is insufficient, do not
             report a vulnerability.
 
