@@ -60,9 +60,14 @@ jobs:
       - name: Scan changed-file snapshot for secrets
         shell: bash
         run: |
+          # `gitleaks dir` scans a plain directory (no git history), so the
+          # legacy `--no-git` flag from `gitleaks detect` is not accepted.
+          # `--redact` keeps secret values out of the log and the uploaded
+          # JSON report; file/line/rule are still reported.
           set +e
           gitleaks dir .security-reports/diff \
-            --no-git \
+            --redact \
+            --no-banner \
             --report-format json \
             --report-path .security-reports/gitleaks.json \
             --exit-code 0
@@ -73,25 +78,45 @@ jobs:
             exit "$result"
           fi
 
+      # The runner's system Python is "externally managed" (PEP 668), so
+      # `pip install --user` fails. Use an isolated, pinned interpreter.
+      - name: Set up Python for Semgrep
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Semgrep CE
         shell: bash
         run: |
-          python3 -m pip install --user "semgrep==1.99.0"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check "semgrep==1.99.0"
           semgrep --version
 
       - name: Run repository-owned Semgrep rules on changed snapshot
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          if [[ ! -f .github/security/semgrep.yml ]]; then
-            echo "Missing .github/security/semgrep.yml. Add team-owned rules approved for internal use."
+          # Load rules from the trusted base commit, not the PR head, so a PR
+          # cannot weaken or delete the rules that are used to review it.
+          # Bootstrap only: if the base has no ruleset yet (the PR that first
+          # adds it), fall back to the PR's copy and warn.
+          rules_path=".github/security/semgrep.yml"
+          rules_file="$RUNNER_TEMP/semgrep-rules.yml"
+          if git show "$BASE_SHA:$rules_path" > "$rules_file" 2>/dev/null; then
+            echo "Using Semgrep rules from base commit $BASE_SHA"
+          elif [[ -f "$rules_path" ]]; then
+            echo "::warning::$rules_path is not on the base branch yet; using the PR's copy. Review rule changes carefully."
+            cp -- "$rules_path" "$rules_file"
+          else
+            echo "::error::Missing $rules_path. Add team-owned rules approved for internal use."
             exit 1
           fi
 
           set +e
           semgrep scan \
-            --config .github/security/semgrep.yml \
+            --config "$rules_file" \
             --json \
             --output .security-reports/semgrep.json \
             --metrics=off \

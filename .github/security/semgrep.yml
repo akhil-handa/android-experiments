@@ -1,0 +1,163 @@
+# Repository-owned Semgrep rules for the Android Security PR Review workflow.
+#
+# The workflow loads this file from the PR's *base* commit, so changes here
+# take effect only after they are merged. Rule changes require security
+# review (minimum one approver) like any other code change.
+#
+# Scope: high-signal Android checks that complement Gitleaks (secrets) and the
+# Claude review. Keep rules narrow; noisy rules erode trust in the scanner.
+
+rules:
+  # ---------------------------------------------------------------- Manifest
+  - id: android-cleartext-traffic-enabled
+    languages: [generic]
+    paths:
+      include: ["AndroidManifest.xml"]
+    pattern: android:usesCleartextTraffic="true"
+    message: >-
+      Cleartext (HTTP) traffic is enabled app-wide. Remove it, or scope any
+      exception to specific debug/test domains in a network security config.
+    severity: ERROR
+    metadata:
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+      category: network-security
+
+  - id: android-network-config-cleartext-permitted
+    languages: [generic]
+    paths:
+      include: ["network_security_config*.xml"]
+    pattern: cleartextTrafficPermitted="true"
+    message: >-
+      The network security config permits cleartext traffic. Restrict it to
+      named non-production domains, or remove it.
+    severity: WARNING
+    metadata:
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+      category: network-security
+
+  - id: android-debuggable-in-manifest
+    languages: [generic]
+    paths:
+      include: ["AndroidManifest.xml"]
+    pattern: android:debuggable="true"
+    message: >-
+      android:debuggable is hardcoded to true. Let the build type control it;
+      release builds must not be debuggable.
+    severity: ERROR
+    metadata:
+      cwe: "CWE-489: Active Debug Code"
+      category: build-config
+
+  - id: android-allow-backup-enabled
+    languages: [generic]
+    paths:
+      include: ["AndroidManifest.xml"]
+    pattern: android:allowBackup="true"
+    message: >-
+      App data backup is enabled. Confirm no tokens, tickets or payment state
+      are stored locally, or set allowBackup="false" / add backup rules.
+    severity: WARNING
+    metadata:
+      cwe: "CWE-530: Exposure of Backup File to an Unauthorized Control Sphere"
+      category: local-data
+
+  - id: android-component-exported
+    languages: [generic]
+    paths:
+      include: ["AndroidManifest.xml"]
+    pattern: android:exported="true"
+    message: >-
+      A component is exported. Verify it is intended to be reachable by other
+      apps and that it validates all intent extras and/or requires a
+      permission.
+    severity: INFO
+    metadata:
+      cwe: "CWE-926: Improper Export of Android Application Components"
+      category: android-components
+
+  # ---------------------------------------------------------------- WebView
+  - id: android-webview-javascript-enabled
+    languages: [kotlin]
+    pattern: $W.settings.javaScriptEnabled = true
+    message: >-
+      JavaScript is enabled in a WebView. Load only trusted HTTPS origins and
+      avoid exposing JavaScript interfaces to untrusted content.
+    severity: WARNING
+    metadata:
+      cwe: "CWE-749: Exposed Dangerous Method or Function"
+      category: webview
+
+  - id: android-webview-javascript-enabled-java
+    languages: [java]
+    pattern: $W.getSettings().setJavaScriptEnabled(true);
+    message: >-
+      JavaScript is enabled in a WebView. Load only trusted HTTPS origins and
+      avoid exposing JavaScript interfaces to untrusted content.
+    severity: WARNING
+    metadata:
+      cwe: "CWE-749: Exposed Dangerous Method or Function"
+      category: webview
+
+  - id: android-webview-add-javascript-interface
+    languages: [kotlin, java]
+    pattern: $W.addJavascriptInterface(...)
+    message: >-
+      addJavascriptInterface exposes native methods to page JavaScript. Ensure
+      the WebView can never load untrusted or attacker-influenced content.
+    severity: WARNING
+    metadata:
+      cwe: "CWE-749: Exposed Dangerous Method or Function"
+      category: webview
+
+  # ---------------------------------------------------------------- Crypto
+  - id: android-cipher-ecb-or-default-mode
+    languages: [kotlin, java]
+    patterns:
+      - pattern: Cipher.getInstance($ALG, ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)(^"(AES|DES|DESede|Blowfish|RC4|ARCFOUR)"$|/ECB/|^"(DES|RC4|ARCFOUR)/)
+    message: >-
+      Weak cipher or ECB mode (bare "AES" defaults to ECB). Use an
+      authenticated mode such as "AES/GCM/NoPadding" with a unique IV per
+      encryption.
+    severity: ERROR
+    metadata:
+      cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+      category: crypto
+
+  # ---------------------------------------------------------------- Local data
+  - id: android-world-accessible-mode
+    languages: [kotlin, java]
+    pattern-either:
+      - pattern: Context.MODE_WORLD_READABLE
+      - pattern: Context.MODE_WORLD_WRITEABLE
+      - pattern: MODE_WORLD_READABLE
+      - pattern: MODE_WORLD_WRITEABLE
+    message: >-
+      World-readable/writeable files or preferences expose app data to other
+      apps. Use MODE_PRIVATE.
+    severity: ERROR
+    metadata:
+      cwe: "CWE-276: Incorrect Default Permissions"
+      category: local-data
+
+  - id: android-sensitive-data-in-logs
+    languages: [kotlin, java]
+    patterns:
+      - pattern-either:
+          - pattern: Log.$LEVEL($TAG, $MSG, ...)
+          - pattern: Timber.$LEVEL($MSG, ...)
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(v|d|i|w|e|wtf)$
+      - metavariable-regex:
+          metavariable: $MSG
+          regex: (?i)(password|passwd|secret|token|otp|\bpin\b|cvv|card.?number|api.?key|auth)
+    message: >-
+      Possible sensitive value written to logcat. Remove it or redact it;
+      logs are readable via adb and are often collected by crash tooling.
+    severity: WARNING
+    metadata:
+      cwe: "CWE-532: Insertion of Sensitive Information into Log File"
+      category: local-data
