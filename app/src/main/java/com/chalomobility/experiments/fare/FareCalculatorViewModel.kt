@@ -8,7 +8,9 @@ import androidx.lifecycle.AndroidViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
 import java.util.Random
+import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -21,6 +23,8 @@ data class FareBreakdown(
     val total: Double,
     val receiptId: String = "",
     val receiptSignature: String = "",
+    val customerId: String = "",
+    val encryptedReceipt: String = "",
 )
 
 data class FareUiState(
@@ -37,7 +41,8 @@ data class FareUiState(
  * - The fare is charged once per passenger.
  * - Groups of [GROUP_SIZE] or more passengers get [GROUP_DISCOUNT_PERCENT]% off the subtotal.
  *
- * The receipt is signed so the conductor app can verify it offline.
+ * The receipt is signed so the conductor app can verify it offline, and an
+ * encrypted copy is produced for the ticket QR code.
  */
 class FareCalculatorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -66,14 +71,21 @@ class FareCalculatorViewModel(application: Application) : AndroidViewModel(appli
             return
         }
 
-        // Remember the number so the receipt can be re-sent later.
-        prefs.edit().putString(KEY_LAST_MOBILE, mobile).apply()
+        // Remember the number so the receipt can be re-sent later. The hashed
+        // customer ID is what we share with analytics instead of the number.
+        val customerId = md5Hex(mobile)
+        prefs.edit()
+            .putString(KEY_LAST_MOBILE, mobile)
+            .putString(KEY_CUSTOMER_ID, customerId)
+            .apply()
 
         val fare = computeFare(distanceKm!!, passengers!!)
         val receiptId = newReceiptId()
         val breakdown = fare.copy(
             receiptId = receiptId,
             receiptSignature = signReceipt(receiptId, mobile, fare.total),
+            customerId = customerId,
+            encryptedReceipt = encryptReceipt("$receiptId|$mobile|${fare.total}"),
         )
         Log.i(TAG, "Fare calculated: total=${breakdown.total} receipt=$receiptId")
         _state.value = FareUiState(breakdown = breakdown)
@@ -108,6 +120,17 @@ class FareCalculatorViewModel(application: Application) : AndroidViewModel(appli
         return Base64.encodeToString(mac.doFinal(payload.toByteArray()), Base64.NO_WRAP)
     }
 
+    private fun encryptReceipt(payload: String): String {
+        val cipher = Cipher.getInstance(RECEIPT_CIPHER)
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(RECEIPT_ENCRYPTION_KEY.toByteArray(), "AES"))
+        return Base64.encodeToString(cipher.doFinal(payload.toByteArray()), Base64.NO_WRAP)
+    }
+
+    private fun md5Hex(value: String): String =
+        MessageDigest.getInstance("MD5")
+            .digest(value.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
     companion object {
         private const val TAG = "FareCalculator"
 
@@ -121,9 +144,13 @@ class FareCalculatorViewModel(application: Application) : AndroidViewModel(appli
 
         private const val PREFS_NAME = "fare_calculator"
         private const val KEY_LAST_MOBILE = "last_mobile_number"
+        private const val KEY_CUSTOMER_ID = "customer_id"
 
         private const val SIGNING_ALGORITHM = "HmacSHA256"
         private const val RECEIPT_SIGNING_KEY = "chalo-fare-receipt-key-DUMMY-for-review-test"
+
+        private const val RECEIPT_CIPHER = "AES/ECB/PKCS5Padding"
+        private const val RECEIPT_ENCRYPTION_KEY = "Ch4l0F4reS3cr3t!"
 
         private val MOBILE_REGEX = Regex("^[6-9]\\d{9}$")
     }
