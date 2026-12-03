@@ -254,8 +254,19 @@ jobs:
             Avoid speculative findings. If evidence is insufficient, do not
             report a vulnerability.
 
+            Posting findings:
+            Post each confirmed finding as an inline comment on the changed
+            line it concerns, using the
+            mcp__github_inline_comment__create_inline_comment tool and the
+            comment format above (Type and Level lines first). One comment per
+            finding. Do not post scanner findings you dismissed as false
+            positives. If there are no confirmed findings, post nothing.
+
             This is a review-only job. Do not edit files, commit, push, approve,
             create branches, create PRs, or merge.
+          # Without the inline comment tool the review runs but cannot post
+          # anything to the PR (the job log hides Claude's full output).
           claude_args: |
             --model claude-opus-5-5
-            --max-turns 15
+            --max-turns 25
+            --allowedTools "mcp__github_inline_comment__create_inline_comment"
