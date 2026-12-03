@@ -1,0 +1,261 @@
+name: Android Security PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+jobs:
+  security-scanners:
+    name: Open-source security scanners (PR diff)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout PR merge base and head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Prepare changed-file snapshot
+        id: changed
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p .security-reports/diff
+          git diff --name-only --diff-filter=ACMR "$BASE_SHA...$HEAD_SHA" > .security-reports/changed-files.txt
+
+          # Copy only changed, tracked files into a clean snapshot, preserving
+          # relative paths. Deleted files are excluded. Paths are NUL-delimited
+          # for safe handling of spaces/newlines.
+          while IFS= read -r -d '' file; do
+            if [[ -f "$file" ]]; then
+              mkdir -p ".security-reports/diff/$(dirname "$file")"
+              cp -- "$file" ".security-reports/diff/$file"
+            fi
+          done < <(git diff --name-only --diff-filter=ACMR -z "$BASE_SHA...$HEAD_SHA")
+
+          echo "snapshot=.security-reports/diff" >> "$GITHUB_OUTPUT"
+
+      - name: Install Gitleaks CLI (MIT)
+        shell: bash
+        run: |
+          set -euo pipefail
+          GITLEAKS_VERSION="8.24.2"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo install /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan changed-file snapshot for secrets
+        shell: bash
+        run: |
+          # `gitleaks dir` scans a plain directory (no git history), so the
+          # legacy `--no-git` flag from `gitleaks detect` is not accepted.
+          # `--redact` keeps secret values out of the log and the uploaded
+          # JSON report; file/line/rule are still reported.
+          set +e
+          gitleaks dir .security-reports/diff \
+            --redact \
+            --no-banner \
+            --report-format json \
+            --report-path .security-reports/gitleaks.json \
+            --exit-code 0
+          result=$?
+          set -e
+          if [[ $result -ne 0 ]]; then
+            echo "Gitleaks execution failed with exit code $result"
+            exit "$result"
+          fi
+
+      # The runner's system Python is "externally managed" (PEP 668), so
+      # `pip install --user` fails. Use an isolated, pinned interpreter.
+      - name: Set up Python for Semgrep
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Semgrep CE
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 1.99.0 pulled opentelemetry-instrumentation 0.46b0, which imports
+          # pkg_resources (removed from current setuptools) and crashed on
+          # startup. 1.185.0 uses a release that no longer needs setuptools.
+          python -m pip install --disable-pip-version-check "semgrep==1.185.0"
+          semgrep --version
+
+      - name: Run repository-owned Semgrep rules on changed snapshot
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # Load rules from the trusted base commit, not the PR head, so a PR
+          # cannot weaken or delete the rules that are used to review it.
+          # Bootstrap only: if the base has no ruleset yet (the PR that first
+          # adds it), fall back to the PR's copy and warn.
+          rules_path=".github/security/semgrep.yml"
+          rules_file="$RUNNER_TEMP/semgrep-rules.yml"
+          if git show "$BASE_SHA:$rules_path" > "$rules_file" 2>/dev/null; then
+            echo "Using Semgrep rules from base commit $BASE_SHA"
+          elif [[ -f "$rules_path" ]]; then
+            echo "::warning::$rules_path is not on the base branch yet; using the PR's copy. Review rule changes carefully."
+            cp -- "$rules_path" "$rules_file"
+          else
+            echo "::error::Missing $rules_path. Add team-owned rules approved for internal use."
+            exit 1
+          fi
+
+          set +e
+          semgrep scan \
+            --config "$rules_file" \
+            --json \
+            --output .security-reports/semgrep.json \
+            --metrics=off \
+            --no-git-ignore \
+            .security-reports/diff
+          result=$?
+          set -e
+
+          # Semgrep uses exit code 1 for findings; preserve execution errors.
+          if [[ $result -gt 1 ]]; then
+            echo "Semgrep execution failed with exit code $result"
+            exit "$result"
+          fi
+
+      - name: Upload scanner reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-security-reports
+          path: |
+            .security-reports/*.json
+            .security-reports/changed-files.txt
+          if-no-files-found: error
+          # .security-reports/ is a dot-directory; upload-artifact@v4 skips
+          # hidden paths unless this is set. Only the paths listed above are
+          # uploaded (not the diff snapshot).
+          include-hidden-files: true
+          retention-days: 14
+
+  claude-security-review:
+    name: Claude independent security review
+    needs: security-scanners
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      # claude-code-action exchanges a GitHub OIDC token for a Claude GitHub
+      # App token; without this it fails before the review starts. Scoped to
+      # this job only (same as claude-code-review.yml).
+      id-token: write
+    steps:
+      - name: Checkout PR head for contextual analysis
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download scanner reports
+        uses: actions/download-artifact@v4
+        with:
+          name: android-security-reports
+          path: .security-reports
+
+      - name: Claude security review
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Conduct a SECURITY-ONLY review of this pull request.
+
+            Scope:
+            - Report only vulnerabilities introduced or materially worsened by
+              this PR's diff.
+            - Do not report pre-existing vulnerabilities unless the diff
+              makes them exploitable or materially increases their impact.
+            - Do not report ordinary feature bugs, style, refactoring,
+              performance suggestions, or generic maintainability issues.
+            - Review changed lines as the finding locations, but inspect
+              relevant unchanged callers, data flows, configuration, and tests
+              to establish the security impact.
+
+            Scanner reports:
+            - Read .security-reports/gitleaks.json
+            - Read .security-reports/semgrep.json
+            - Read .security-reports/changed-files.txt
+            Evaluate each scanner finding against the actual code. Confirm,
+            dismiss as false positive, or mark uncertain with a reason.
+            Do not blindly repeat scanner output or claim a scanner ran if
+            its report is missing or invalid.
+
+            Independent review:
+            Do not limit your review to scanner findings. Independently inspect
+            the PR diff and relevant repository context for security issues
+            the scanners may miss.
+
+            Android-focused checklist (only report verified, relevant risks):
+            - Hardcoded credentials, AES keys, private keys, tokens, or secrets
+              in source, resources, assets, BuildConfig, native code, or logs.
+              Distinguish public identifiers from actual secrets.
+            - Cryptographic misuse: predictable randomness, IV/nonce reuse,
+              weak key derivation, unsafe algorithms, key exposure.
+            - Network security: cleartext traffic, TLS validation bypass,
+              trust-all managers, unsafe certificate handling.
+            - Android components: exported components, permission gaps,
+              intent/deep-link injection, PendingIntent misuse, unsafe
+              file/content URI handling, WebView risks.
+            - Sensitive local/offline data: databases, files, preferences,
+              backups, logs, caches, screenshots, or clipboard leakage.
+            - Payments/ticketing: replay, duplicate processing, trusting
+              client-controlled amounts/status, transaction-binding flaws,
+              offline validation tampering, authorization bypass.
+            - Device trust: spoofable identifiers, weak enrollment,
+              trusting client-provided attestation, unsafe local trust state.
+            - Build and dependency changes: debug settings, risky permissions,
+              newly introduced vulnerable or suspicious dependencies.
+
+            Comment format (mandatory for every comment you post, inline or
+            summary). Start each comment with these two lines, exactly:
+
+            **Type:** Security
+            **Level:** High | Medium | Low
+
+            Use exactly one Level value: High, Medium or Low (no Critical or
+            other values).
+            - High: exploitable with little or no prerequisite, or exposes
+              secrets, credentials, customer PII, payments/ticketing integrity,
+              or allows authentication/authorization bypass.
+            - Medium: exploitable only with meaningful prerequisites (local
+              access, another app on the device, user interaction), or leaks
+              limited sensitive data.
+            - Low: defense-in-depth gap or hardening issue with limited,
+              hard-to-reach impact.
+            If a summary comment lists several findings, give each finding its
+            own Type and Level lines.
+
+            After those two lines, for each finding include:
+            CWE or Android category when known, changed file and line,
+            attacker prerequisites, concrete exploit path, impact, evidence,
+            and a specific mitigation.
+            Avoid speculative findings. If evidence is insufficient, do not
+            report a vulnerability.
+
+            This is a review-only job. Do not edit files, commit, push, approve,
+            create branches, create PRs, or merge.
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 15
